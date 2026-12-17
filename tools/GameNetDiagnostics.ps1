@@ -273,19 +273,36 @@ function Invoke-PingPair {
 
     try {
         if ($null -ne $GatewayAddress) {
-            $gatewayPing = [System.Net.NetworkInformation.Ping]::new()
-            $gatewayTask = $gatewayPing.SendPingAsync($GatewayAddress, $Timeout)
+            try {
+                $gatewayPing = [System.Net.NetworkInformation.Ping]::new()
+                $gatewayTask = $gatewayPing.SendPingAsync($GatewayAddress, $Timeout)
+            }
+            catch {
+                $gatewayTask = $null
+            }
         }
 
-        $targetPing = [System.Net.NetworkInformation.Ping]::new()
-        $targetTask = $targetPing.SendPingAsync($TargetAddress, $Timeout)
+        try {
+            $targetPing = [System.Net.NetworkInformation.Ping]::new()
+            $targetTask = $targetPing.SendPingAsync($TargetAddress, $Timeout)
+        }
+        catch {
+            $targetTask = $null
+        }
 
         $tasks = @()
         if ($null -ne $gatewayTask) { $tasks += $gatewayTask }
-        $tasks += $targetTask
+        if ($null -ne $targetTask) { $tasks += $targetTask }
 
-        $taskArray = [System.Threading.Tasks.Task[]]$tasks
-        $null = [System.Threading.Tasks.Task]::WaitAll($taskArray, $Timeout + 500)
+        if ($tasks.Count -gt 0) {
+            $taskArray = [System.Threading.Tasks.Task[]]$tasks
+            try {
+                $null = [System.Threading.Tasks.Task]::WaitAll($taskArray, $Timeout + 500)
+            }
+            catch {
+                # Faulted ICMP tasks are reported as missed samples below.
+            }
+        }
 
         $gatewayMs = $null
         $targetMs = $null
@@ -299,7 +316,8 @@ function Invoke-PingPair {
             $gatewayOk = $true
         }
 
-        if ($targetTask.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and
+        if ($null -ne $targetTask -and
+            $targetTask.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and
             $targetTask.Result.Status -eq [System.Net.NetworkInformation.IPStatus]::Success) {
             $targetMs = [double]$targetTask.Result.RoundtripTime
             $targetOk = $true
