@@ -61,7 +61,7 @@ function Get-SelectedPhysicalAdapter {
     }
 
     Write-Host 'More than one physical adapter is active. Choose one with -InterfaceAlias:' -ForegroundColor Yellow
-    $adapters | Format-Table Name, InterfaceDescription, LinkSpeed, Status -AutoSize
+    Write-Host ($adapters | Format-Table Name, InterfaceDescription, LinkSpeed, Status -AutoSize | Out-String)
     return $null
 }
 
