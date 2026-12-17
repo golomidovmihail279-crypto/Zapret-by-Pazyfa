@@ -19,25 +19,25 @@
 Открой PowerShell в корне репозитория:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\GameNetworkCheck.ps1 -Target "адрес-игрового-сервера"
+powershell.exe -NoProfile -File .\tools\GameNetworkCheck.ps1 -Target "адрес-игрового-сервера"
 ```
 
 Проверка конкретного TCP-порта:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\GameNetworkCheck.ps1 -Target "server.example.net" -Port 27015
+powershell.exe -NoProfile -File .\tools\GameNetworkCheck.ps1 -Target "server.example.net" -Port 27015
 ```
 
 Дополнительный маршрут до сервера:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\GameNetworkCheck.ps1 -Target "server.example.net" -TraceRoute
+powershell.exe -NoProfile -File .\tools\GameNetworkCheck.ps1 -Target "server.example.net" -TraceRoute
 ```
 
 Можно изменить количество ICMP-запросов и тайм-аут:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\GameNetworkCheck.ps1 -Target "server.example.net" -PingCount 40 -TimeoutMs 2000
+powershell.exe -NoProfile -File .\tools\GameNetworkCheck.ps1 -Target "server.example.net" -PingCount 40 -TimeoutMs 2000
 ```
 
 Отчёт сохраняется в текущую папку. Для другого пути используй `-OutFile "C:\Temp\network-report.txt"`. Отчёт может содержать локальные IP-адреса, шлюз и DNS-серверы: проверь его перед публикацией. Файлы `network-report_*.txt` исключены из Git через `.gitignore`.
