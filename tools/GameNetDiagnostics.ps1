@@ -238,6 +238,11 @@ function Get-ActiveAdapterInfo {
         # Not all adapters expose these properties.
     }
 
+    $ipv4Addresses = @()
+    if ($null -ne $configuration) {
+        $ipv4Addresses = @($configuration.IPv4Address | ForEach-Object { $_.IPAddress })
+    }
+
     return [pscustomobject]@{
         Name = $adapter.Name
         Description = $adapter.InterfaceDescription
@@ -245,7 +250,7 @@ function Get-ActiveAdapterInfo {
         LinkSpeed = [string]$adapter.LinkSpeed
         MediaType = [string]$adapter.MediaType
         InterfaceIndex = $adapter.ifIndex
-        IPv4Addresses = @($configuration.IPv4Address | ForEach-Object { $_.IPAddress })
+        IPv4Addresses = $ipv4Addresses
         Gateway = $gateway
         DnsServers = $dns
         RssEnabled = if ($null -ne $rss) { [bool]$rss.Enabled } else { $null }
@@ -451,7 +456,9 @@ if ($MonitorSeconds -gt 0) {
         Start-Sleep -Milliseconds 350
     }
 
-    $monitorSummaryGateway = Get-MonitorSummary -Label 'Gateway under load' -Samples $monitorSamples -ValueProperty 'GatewayMs' -SuccessProperty 'GatewayOk'
+    if ($null -ne $gatewayAddress) {
+        $monitorSummaryGateway = Get-MonitorSummary -Label 'Gateway under load' -Samples $monitorSamples -ValueProperty 'GatewayMs' -SuccessProperty 'GatewayOk'
+    }
     $monitorSummaryTarget = Get-MonitorSummary -Label 'Game server under load' -Samples $monitorSamples -ValueProperty 'TargetMs' -SuccessProperty 'TargetOk'
 
     Write-Host ''
@@ -552,6 +559,9 @@ if ($monitorSamples.Count -gt 0) {
 }
 
 $recommendationText = ($recommendations | ForEach-Object { '- ' + $_ }) -join [Environment]::NewLine
+$gatewayAverageText = if ($null -ne $gatewayBaseline) { $gatewayBaseline.AvgMs } else { 'n/a' }
+$gatewayLossText = if ($null -ne $gatewayBaseline) { $gatewayBaseline.LossPercent } else { 'n/a' }
+$controlAverageText = if ($null -ne $controlBaseline) { $controlBaseline.AvgMs } else { 'n/a' }
 
 $summaryText = @"
 PAZYFA GAMENET DIAGNOSTICS
@@ -565,9 +575,9 @@ DNS: $($adapterInfo.DnsServers -join ', ')
 RSS enabled: $($adapterInfo.RssEnabled)
 
 BASELINE
-Gateway average: $(if ($null -ne $gatewayBaseline) { $gatewayBaseline.AvgMs } else { 'n/a' }) ms, loss $($gatewayBaseline.LossPercent) %
+Gateway average: $gatewayAverageText ms, loss $gatewayLossText %
 Game server average: $($targetBaseline.AvgMs) ms, loss $($targetBaseline.LossPercent) %
-Comparison host average: $(if ($null -ne $controlBaseline) { $controlBaseline.AvgMs } else { 'n/a' }) ms
+Comparison host average: $controlAverageText ms
 
 LOADED TEST
 Gateway average: $(if ($null -ne $monitorSummaryGateway) { $monitorSummaryGateway.AvgMs } else { 'not run' }) ms
