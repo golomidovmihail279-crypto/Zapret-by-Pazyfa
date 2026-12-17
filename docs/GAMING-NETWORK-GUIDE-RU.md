@@ -98,3 +98,10 @@
 - 4PDA — https://4pda.to/forum/index.php?showtopic=1095359
 - Blizzard Forums — https://eu.forums.blizzard.com/ru/wow/t/пинг-мтсмгтс/297544
 - Steam Community — https://steamcommunity.com/discussions/forum/26/598198356191613335/
+
+
+Если Windows сообщает, что выполнение скриптов запрещено, сначала открой файл и проверь его содержимое. Затем можно снять блокировку только с этого локального файла командой:
+
+    Unblock-File -Path .\tools\GameNetDiagnostics.ps1
+
+Это не меняет системную ExecutionPolicy. Не запускай неизвестные скрипты, просто потому что они предлагают выполнить Unblock-File.
