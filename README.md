@@ -59,3 +59,52 @@ powershell.exe -NoProfile -File .\tools\GameNetworkCheck.ps1 -Target "server.exa
 ## Лицензия
 
 MIT. См. [LICENSE](LICENSE).
+
+## Pazyfa GameNet Optimizer
+
+Скрипт `tools/GameNetOptimizer.ps1` сначала работает в режиме **Audit**: показывает активный физический сетевой адаптер, состояние RSS, шлюз и DNS, а также сравнивает ping до роутера и до указанного игрового сервера. Он помогает отделить проблемы домашнего Wi-Fi/кабеля от проблем за пределами домашней сети.
+
+### Проверка без изменений
+
+Открой PowerShell в папке проекта:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode Audit -Target "адрес-игрового-сервера"
+```
+
+Если подключено несколько сетевых адаптеров, укажи нужный по имени:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode Audit -InterfaceAlias "Ethernet" -Target "адрес-игрового-сервера"
+```
+
+### Необязательная настройка RSS
+
+RSS (Receive Side Scaling) распределяет обработку входящего сетевого трафика между процессорами. Это может помочь сетевой производительности на совместимых адаптерах под нагрузкой, но **не гарантирует уменьшение игрового ping**. Wi-Fi-адаптеры часто не поддерживают RSS.
+
+Только если аудит показывает, что совместимый адаптер поддерживает RSS, но функция выключена, можно отдельно запустить PowerShell **от имени администратора**:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode OptimizeRss -InterfaceAlias "Ethernet" -Confirm
+```
+
+Включение RSS может на короткое время перезапустить сетевой адаптер и оборвать соединение. Исходное состояние сохраняется в `%LOCALAPPDATA%\Zapret-by-Pazyfa\backups\rss-backup.json`.
+
+Чтобы вернуть исходное состояние:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode RestoreRss -InterfaceAlias "Ethernet" -Confirm
+```
+
+Можно сначала посмотреть план действий без изменений, используя `-WhatIf`.
+
+### Что скрипт намеренно не делает
+
+Он не меняет DNS, MTU, маршруты, брандмауэр, реестр, TCP autotuning, Nagle, приоритеты процессов или скрытые параметры драйверов. Подобные универсальные «gaming tweaks» часто не уменьшают задержку, а иногда ухудшают стабильность. В проекте не обещается обход интернет-ограничений или гарантированное снижение ping.
+
+Для настоящего улучшения соединения сначала сравни ping до шлюза и игрового сервера, проверь соединение по Ethernet вместо Wi-Fi, а также измерь задержку в простое и во время загрузки. Если ping резко растёт при загрузке/выгрузке, узким местом может быть очередь роутера (bufferbloat); это обычно решается настройкой QoS/SQM на совместимом роутере, а не случайными параметрами Windows.
+
+Официальная документация Microsoft:
+- [Get-NetAdapterRss](https://learn.microsoft.com/powershell/module/netadapter/get-netadapterrss)
+- [Enable-NetAdapterRss](https://learn.microsoft.com/powershell/module/netadapter/enable-netadapterrss)
+- [Receive Side Scaling overview](https://learn.microsoft.com/windows-hardware/drivers/network/introduction-to-receive-side-scaling)
