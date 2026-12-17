@@ -1,0 +1,2 @@
+# Diagnostic reports may contain local network details.
+network-report_*.txt
