@@ -179,7 +179,7 @@ function Get-ActiveAdapterInfo {
     param([string]$RequestedAlias)
 
     $defaultRoute = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
-        Sort-Object RouteMetric, InterfaceMetric |
+        Sort-Object RouteMetric |
         Select-Object -First 1
 
     if (-not [string]::IsNullOrWhiteSpace($RequestedAlias)) {
@@ -551,6 +551,8 @@ if ($monitorSamples.Count -gt 0) {
     $monitorSamples | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8
 }
 
+$recommendationText = ($recommendations | ForEach-Object { '- ' + $_ }) -join [Environment]::NewLine
+
 $summaryText = @"
 PAZYFA GAMENET DIAGNOSTICS
 Generated: $($report.GeneratedAt)
@@ -572,7 +574,7 @@ Gateway average: $(if ($null -ne $monitorSummaryGateway) { $monitorSummaryGatewa
 Game server average: $(if ($null -ne $monitorSummaryTarget) { $monitorSummaryTarget.AvgMs } else { 'not run' }) ms
 
 RECOMMENDATIONS
-$($recommendations -join [Environment]::NewLine + '- ')
+$recommendationText
 
 Trace route: $(if ($TraceRoute) { 'included' } else { 'not requested' })
 
