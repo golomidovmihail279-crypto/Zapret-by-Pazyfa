@@ -108,3 +108,23 @@ powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode RestoreRss -I
 - [Get-NetAdapterRss](https://learn.microsoft.com/powershell/module/netadapter/get-netadapterrss)
 - [Enable-NetAdapterRss](https://learn.microsoft.com/powershell/module/netadapter/enable-netadapterrss)
 - [Receive Side Scaling overview](https://learn.microsoft.com/windows-hardware/drivers/network/introduction-to-receive-side-scaling)
+
+## Подробная диагностика для игр
+
+Новая программа `tools/GameNetDiagnostics.ps1` делает расширенную read-only проверку:
+
+- находит активный адаптер, скорость линка, шлюз, DNS, состояние RSS и важные расширенные свойства адаптера;
+- измеряет ping, потери, p95 и примерный jitter до шлюза, игрового IP и контрольного узла;
+- при `-MonitorSeconds 60` записывает ping до роутера и игрового сервера во время скачивания/отдачи, чтобы выявить симптомы bufferbloat;
+- по флагу `-TraceRoute` сохраняет маршрут до игрового IP;
+- создаёт TXT и JSON отчёты, а для теста под нагрузкой — CSV.
+
+Запуск:
+
+    powershell.exe -NoProfile -File .\tools\GameNetDiagnostics.ps1 -Target "IP_ИЛИ_АДРЕС_ИГРОВОГО_СЕРВЕРА" -MonitorSeconds 60 -TraceRoute
+
+Во время теста под нагрузкой нажми Enter, затем запусти Waveform Bufferbloat Test или обычный тест скорости в отдельном окне. Отчёты сохраняются локально в `reports/`; эта папка исключена из Git, потому что в отчётах есть сведения о локальной сети.
+
+Быстрый запуск через `Run-GameNetDiagnostics.bat` тоже доступен. Скрипту не нужны права администратора и он ничего не меняет в Windows.
+
+Подробные рекомендации по чтению отчётов, SQM/CAKE, Wi-Fi, маршрутизации и обращениям к провайдеру: [docs/GAMING-NETWORK-GUIDE-RU.md](docs/GAMING-NETWORK-GUIDE-RU.md).
