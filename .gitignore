@@ -3,3 +3,6 @@ network-report_*.txt
 
 # WireGuard client profiles contain private keys; never commit them.
 *.conf
+
+# Diagnostic outputs include network details and should stay local.
+reports/
