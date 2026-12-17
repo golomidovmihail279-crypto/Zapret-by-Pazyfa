@@ -128,3 +128,6 @@ powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode RestoreRss -I
 Быстрый запуск через `Run-GameNetDiagnostics.bat` тоже доступен. Скрипту не нужны права администратора и он ничего не меняет в Windows.
 
 Подробные рекомендации по чтению отчётов, SQM/CAKE, Wi-Fi, маршрутизации и обращениям к провайдеру: [docs/GAMING-NETWORK-GUIDE-RU.md](docs/GAMING-NETWORK-GUIDE-RU.md).
+
+
+Если Windows блокирует скачанный PowerShell-файл, предварительно проверь его содержимое и при необходимости сними блокировку только с него: `Unblock-File -Path .\tools\GameNetDiagnostics.ps1`. Системную ExecutionPolicy менять не нужно.
