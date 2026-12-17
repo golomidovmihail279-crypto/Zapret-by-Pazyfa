@@ -16,6 +16,7 @@ if not defined TARGET (
     exit /b 1
 )
 
+rem If Windows blocks the downloaded script, inspect it and use Unblock-File as described in the guide.
 powershell.exe -NoProfile -File "%~dp0tools\GameNetDiagnostics.ps1" -Target "%TARGET%" -MonitorSeconds 60 -TraceRoute
 echo.
 echo Diagnostics finished. Check the reports folder.
