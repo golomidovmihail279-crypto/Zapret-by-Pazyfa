@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Drawing
 function Test-Admin { $id=[Security.Principal.WindowsIdentity]::GetCurrent(); (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
 function Get-ActiveConfig { Get-NetIPConfiguration | Where-Object { $_.NetAdapter.Status -eq 'Up' -and $_.IPv4DefaultGateway } | Select-Object -First 1 }
 function Log([string]$s) { $script:out.AppendText(('['+(Get-Date -Format 'HH:mm:ss')+'] '+$s+[Environment]::NewLine)) }
-$f=New-Object Windows.Forms.Form; $f.Text='Pazyfa GameNet'; $f.Size=New-Object Drawing.Size(850,650); $f.StartPosition='CenterScreen'; $f.MinimumSize=New-Object Drawing.Size(760,560)
+$f=New-Object Windows.Forms.Form; $f.Text='Pazyfa GameNet'; $f.Size=New-Object Drawing.Size(850,690); $f.StartPosition='CenterScreen'; $f.MinimumSize=New-Object Drawing.Size(760,620)
 $h=New-Object Windows.Forms.Label; $h.Text='PAZYFA GAMENET'; $h.Font=New-Object Drawing.Font('Segoe UI',18,[Drawing.FontStyle]::Bold); $h.Location='18,12'; $h.Size='400,34'; $f.Controls.Add($h)
 $l=New-Object Windows.Forms.Label; $l.Text='IP или адрес игрового сервера (можно оставить пустым)'; $l.Location='20,58'; $l.Size='440,22'; $f.Controls.Add($l)
 $target=New-Object Windows.Forms.TextBox; $target.Location='20,82'; $target.Size='490,26'; $f.Controls.Add($target)
@@ -19,7 +19,9 @@ $restore=New-Object Windows.Forms.Button; $restore.Text='Вернуть DNS'; $r
 $flush=New-Object Windows.Forms.Button; $flush.Text='Очистить DNS-кэш'; $flush.Location='655,148'; $flush.Size='145,30'; $f.Controls.Add($flush)
 $isp=New-Object Windows.Forms.Button; $isp.Text='Диагностика интернета / провайдера'; $isp.Location='20,185'; $isp.Size='245,30'; $f.Controls.Add($isp)
 $case=New-Object Windows.Forms.Button; $case.Text='Сформировать обращение'; $case.Location='275,185'; $case.Size='205,30'; $f.Controls.Add($case)
-$out=New-Object Windows.Forms.TextBox; $out.Multiline=$true; $out.ReadOnly=$true; $out.ScrollBars='Vertical'; $out.Font=New-Object Drawing.Font('Consolas',9); $out.Location='20,225'; $out.Size='790,360'; $out.Anchor='Top,Bottom,Left,Right'; $f.Controls.Add($out)
+$qosOn=New-Object Windows.Forms.Button; $qosOn.Text='Включить QoS для DayZ'; $qosOn.Location='20,225'; $qosOn.Size='190,30'; $f.Controls.Add($qosOn)
+$qosOff=New-Object Windows.Forms.Button; $qosOff.Text='Отключить QoS DayZ'; $qosOff.Location='220,225'; $qosOff.Size='190,30'; $f.Controls.Add($qosOff)
+$out=New-Object Windows.Forms.TextBox; $out.Multiline=$true; $out.ReadOnly=$true; $out.ScrollBars='Vertical'; $out.Font=New-Object Drawing.Font('Consolas',9); $out.Location='20,265'; $out.Size='790,320'; $out.Anchor='Top,Bottom,Left,Right'; $f.Controls.Add($out)
 $status=New-Object Windows.Forms.Label; $status.Text='Готово. Настройки сети не меняются без подтверждения.'; $status.Location='20,595'; $status.Size='780,22'; $status.Anchor='Bottom,Left'; $f.Controls.Add($status)
 Log 'Диагностика не гарантирует снижение ping. DNS не меняет маршрут игрового трафика.'
 $run.Add_Click({ try { $run.Enabled=$false; $status.Text='Идёт проверка...'; $out.Clear(); $cfg=Get-ActiveConfig; $hosts=@(); if($cfg){$gw=$cfg.IPv4DefaultGateway.NextHop; $hosts+=@{Name='Роутер';Host=$gw}; Log ('Адаптер: '+$cfg.InterfaceAlias+'; шлюз: '+$gw); Log ('DNS сейчас: '+($cfg.DnsServer.ServerAddresses -join ', '))} else {Log 'Активный IPv4-шлюз не найден.'}; $hosts+=@{Name='Интернет';Host='1.1.1.1'}; if($target.Text.Trim()){$hosts+=@{Name='Игровой сервер';Host=$target.Text.Trim()}}; foreach($x in $hosts){$v=@();$lost=0; for($i=0;$i -lt 15;$i++){try{$r=Test-Connection -ComputerName $x.Host -Count 1 -ErrorAction Stop | Select-Object -First 1; if($r.StatusCode -eq 0){$v+= [double]$r.ResponseTime}else{$lost++}}catch{$lost++}; [Windows.Forms.Application]::DoEvents()}; if($v.Count){$avg=[math]::Round(($v|Measure-Object -Average).Average,1);$mn=($v|Measure-Object -Minimum).Minimum;$mx=($v|Measure-Object -Maximum).Maximum; Log ($x.Name+': avg '+$avg+' ms; min '+$mn+'; max '+$mx+'; ICMP loss '+([math]::Round($lost/15*100,1))+'%')}else{Log ($x.Name+': ICMP-ответов нет; возможно, ICMP блокируется.')}}; if($target.Text.Trim()){Log 'Маршрут (tracert, до 10 узлов):'; (& tracert.exe -d -h 10 -w 700 $target.Text.Trim()) | ForEach-Object {Log ([string]$_)}}; Log 'Важно: ICMP-тест не измеряет напрямую UDP-трафик DayZ.'; $status.Text='Проверка завершена' } catch {Log ('Ошибка: '+$_.Exception.Message);$status.Text='Ошибка'} finally{$run.Enabled=$true} })
@@ -122,5 +124,39 @@ $isp.Add_Click({
   } catch {Log ('Ошибка диагностики: '+$_.Exception.Message);$status.Text='Ошибка диагностики'}
   finally {$isp.Enabled=$true}
 })
+
+$qosOn.Add_Click({
+  try {
+    if(-not (Test-Admin)){throw 'Для изменения QoS запусти программу от имени администратора.'}
+    if(-not (Get-Command New-NetQosPolicy -ErrorAction SilentlyContinue)){throw 'Команда New-NetQosPolicy недоступна в этой версии Windows.'}
+    $name='PazyfaGameNet-DayZ'
+    $existing=Get-NetQosPolicy -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {$_.Name -eq $name}
+    if($existing){Log 'QoS-профиль Pazyfa для DayZ уже включён.';return}
+    $answer=[Windows.Forms.MessageBox]::Show('Создать локальное правило Windows QoS для DayZ_x64.exe с DSCP 46 (EF)? Правило только помечает трафик. Маршрут и скорость провайдера оно не меняет.','Включение QoS',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+    if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+    New-NetQosPolicy -Name $name -AppPathNameMatchCondition 'DayZ_x64.exe' -DSCPAction 46 -PolicyStore PersistentStore -ErrorAction Stop | Out-Null
+    Log 'QoS включён: трафик DayZ_x64.exe помечается DSCP 46 (EF).'
+    Log 'Ограничение: реальный приоритет зависит от сетевого адаптера, роутера и поддержки DSCP дальше по маршруту.'
+  } catch {
+    Log ('Не удалось включить QoS: '+$_.Exception.Message)
+    [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Ошибка QoS')
+  }
+})
+$qosOff.Add_Click({
+  try {
+    if(-not (Test-Admin)){throw 'Для изменения QoS запусти программу от имени администратора.'}
+    $name='PazyfaGameNet-DayZ'
+    $existing=Get-NetQosPolicy -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {$_.Name -eq $name}
+    if(-not $existing){Log 'Профиль Pazyfa для DayZ не найден — отключать нечего.';return}
+    $answer=[Windows.Forms.MessageBox]::Show('Удалить только правило PazyfaGameNet-DayZ? Другие политики QoS не затрагиваются.','Отключение QoS',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+    if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+    Remove-NetQosPolicy -Name $name -PolicyStore PersistentStore -Confirm:$false -ErrorAction Stop
+    Log 'QoS-профиль Pazyfa для DayZ удалён.'
+  } catch {
+    Log ('Не удалось отключить QoS: '+$_.Exception.Message)
+    [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Ошибка QoS')
+  }
+})
+
 $flush.Add_Click({try{Clear-DnsClientCache;Log 'DNS-кэш очищен.'}catch{Log ('Ошибка очистки: '+$_.Exception.Message)}})
 [void]$f.ShowDialog()
