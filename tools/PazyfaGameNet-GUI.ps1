@@ -18,6 +18,7 @@ $apply=New-Object Windows.Forms.Button; $apply.Text='Применить DNS'; $a
 $restore=New-Object Windows.Forms.Button; $restore.Text='Вернуть DNS'; $restore.Location='520,148'; $restore.Size='125,30'; $f.Controls.Add($restore)
 $flush=New-Object Windows.Forms.Button; $flush.Text='Очистить DNS-кэш'; $flush.Location='655,148'; $flush.Size='145,30'; $f.Controls.Add($flush)
 $isp=New-Object Windows.Forms.Button; $isp.Text='Диагностика интернета / провайдера'; $isp.Location='20,185'; $isp.Size='245,30'; $f.Controls.Add($isp)
+$case=New-Object Windows.Forms.Button; $case.Text='Сформировать обращение'; $case.Location='275,185'; $case.Size='205,30'; $f.Controls.Add($case)
 $out=New-Object Windows.Forms.TextBox; $out.Multiline=$true; $out.ReadOnly=$true; $out.ScrollBars='Vertical'; $out.Font=New-Object Drawing.Font('Consolas',9); $out.Location='20,225'; $out.Size='790,360'; $out.Anchor='Top,Bottom,Left,Right'; $f.Controls.Add($out)
 $status=New-Object Windows.Forms.Label; $status.Text='Готово. Настройки сети не меняются без подтверждения.'; $status.Location='20,595'; $status.Size='780,22'; $status.Anchor='Bottom,Left'; $f.Controls.Add($status)
 Log 'Диагностика не гарантирует снижение ping. DNS не меняет маршрут игрового трафика.'
@@ -25,6 +26,63 @@ $run.Add_Click({ try { $run.Enabled=$false; $status.Text='Идёт провер�
 $bench.Add_Click({$bench.Enabled=$false; try {foreach($ip in @('1.1.1.1','8.8.8.8','9.9.9.9')){$t=@();1..4|ForEach-Object{$sw=[Diagnostics.Stopwatch]::StartNew();try{Resolve-DnsName example.com -Type A -Server $ip -DnsOnly -ErrorAction Stop|Out-Null;$sw.Stop();$t+=$sw.Elapsed.TotalMilliseconds}catch{$sw.Stop()}};if($t.Count){Log ($ip+': DNS lookup avg '+[math]::Round(($t|Measure-Object -Average).Average,1)+' ms')}else{Log ($ip+': нет ответа')}};Log 'Быстрый DNS не означает меньший игровой ping.'}finally{$bench.Enabled=$true}})
 $apply.Add_Click({try{if(-not(Test-Admin)){throw 'Запусти программу от имени администратора.'};$c=Get-ActiveConfig;if(-not$c){throw 'Не найден активный IPv4-адаптер.'};$sets=@(@('1.1.1.1','1.0.0.1'),@('8.8.8.8','8.8.4.4'),@('9.9.9.9','149.112.112.112'));$s=$sets[$dns.SelectedIndex];$q=[Windows.Forms.MessageBox]::Show(('Установить DNS '+($s -join ', ')+' для '+$c.InterfaceAlias+'? Исходные настройки будут сохранены.'),'Подтверждение',[Windows.Forms.MessageBoxButtons]::YesNo);if($q -ne [Windows.Forms.DialogResult]::Yes){return};$p=Join-Path $env:ProgramData 'PazyfaGameNet';New-Item -ItemType Directory -Path $p -Force|Out-Null;$old=(Get-DnsClientServerAddress -InterfaceIndex $c.InterfaceIndex -AddressFamily IPv4).ServerAddresses;[pscustomobject]@{Index=$c.InterfaceIndex;Name=$c.InterfaceAlias;Servers=@($old)}|ConvertTo-Json|Set-Content (Join-Path $p 'dns-backup.json') -Encoding UTF8;Set-DnsClientServerAddress -InterfaceIndex $c.InterfaceIndex -ServerAddresses $s;Clear-DnsClientCache;Log ('DNS установлен: '+($s -join ', ')+'. Исходные настройки сохранены.')}catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Не удалось применить DNS');Log ('Ошибка DNS: '+$_.Exception.Message)}})
 $restore.Add_Click({try{if(-not(Test-Admin)){throw 'Запусти программу от имени администратора.'};$p=Join-Path $env:ProgramData 'PazyfaGameNet\dns-backup.json';if(-not(Test-Path $p)){throw 'Резервная копия DNS не найдена.'};$b=Get-Content $p -Raw|ConvertFrom-Json;$a=@($b.Servers);if($a.Count -and $a[0]){Set-DnsClientServerAddress -InterfaceIndex ([int]$b.Index) -ServerAddresses $a}else{Set-DnsClientServerAddress -InterfaceIndex ([int]$b.Index) -ResetServerAddresses};Clear-DnsClientCache;Remove-Item $p -Force;Log ('Исходный DNS восстановлен для '+$b.Name)}catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Не удалось восстановить DNS');Log ('Ошибка восстановления: '+$_.Exception.Message)}})
+$case.Add_Click({
+  try {
+    $cfg=Get-ActiveConfig
+    $adapter='Не определён'; $ip='Не определён'; $gw='Не определён'; $dnsList='Не определён'
+    if($cfg) {
+      $adapter=$cfg.InterfaceAlias
+      $ip=($cfg.IPv4Address | ForEach-Object {$_.IPAddress}) -join ', '
+      $gw=$cfg.IPv4DefaultGateway.NextHop
+      $dnsList=$cfg.DnsServer.ServerAddresses -join ', '
+    }
+    $tcp=$false; try {$tcp=Test-NetConnection -ComputerName '1.1.1.1' -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue} catch {}
+    $dnsOk=$false; try {Resolve-DnsName 'example.com' -Type A -DnsOnly -ErrorAction Stop | Out-Null; $dnsOk=$true} catch {}
+    $gatewayPing='Не проверен'
+    if($cfg){$gatewayPing=[string](Test-Connection -ComputerName $gw -Count 2 -Quiet -ErrorAction SilentlyContinue)}
+    $body=@(
+      'ОБРАЩЕНИЕ В ТЕХНИЧЕСКУЮ ПОДДЕРЖКУ ПРОВАЙДЕРА'
+      ''
+      'Дата и время: '+(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')
+      'Адрес подключения / номер договора: [заполнить самостоятельно]'
+      'Контактный телефон: [заполнить самостоятельно]'
+      ''
+      'Описание: отсутствует доступ в интернет. Проверить линию, состояние подключения и оборудование со стороны провайдера.'
+      'Затронутые устройства: [указать: например, телефон по Wi-Fi и два компьютера]'
+      'Перезапуск роутера выполнялся несколько раз, результата нет.'
+      'По словам оператора, массовой неисправности не обнаружено. Прошу зарегистрировать индивидуальную техническую заявку.'
+      ''
+      'Прошу:'
+      '1. Зарегистрировать обращение и сообщить его номер.'
+      '2. Проверить физическую линию, WAN-подключение и сессию абонента.'
+      '3. Проверить ошибки/обрывы со стороны оборудования провайдера.'
+      '4. Сообщить результат проверки и срок устранения.'
+      ''
+      'ЛОКАЛЬНЫЕ ДАННЫЕ ДИАГНОСТИКИ (с одного компьютера; не доказывают состояние сети провайдера):'
+      'Адаптер: '+$adapter
+      'Локальный IPv4: '+$ip
+      'Шлюз: '+$gw
+      'DNS: '+$dnsList
+      'Ответ шлюза по ICMP: '+$gatewayPing
+      'TCP к 1.1.1.1:443: '+[string]$tcp
+      'DNS example.com: '+[string]$dnsOk
+      ''
+      'Перед отправкой проверь и удали лишние локальные IP/DNS-данные, если не хочешь ими делиться.'
+      'Не указывай пароль от Wi-Fi, пароль личного кабинета или коды подтверждения.'
+    ) -join [Environment]::NewLine
+    $save=New-Object Windows.Forms.SaveFileDialog
+    $save.Title='Сохранить обращение провайдеру'
+    $save.Filter='Текстовый файл (*.txt)|*.txt'
+    $save.FileName='Pazyfa-GameNet-ISP-Report-'+(Get-Date -Format 'yyyyMMdd-HHmm')+'.txt'
+    if($save.ShowDialog() -eq [Windows.Forms.DialogResult]::OK) {
+      Set-Content -LiteralPath $save.FileName -Value $body -Encoding UTF8
+      [Windows.Forms.Clipboard]::SetText($body)
+      Log ('Отчёт сохранён: '+$save.FileName)
+      Log 'Текст обращения также скопирован в буфер обмена.'
+      [void][Windows.Forms.MessageBox]::Show('Отчёт сохранён, текст скопирован. Перед отправкой заполни поля в квадратных скобках и проверь локальные данные.','Готово')
+    }
+  } catch {Log ('Не удалось сформировать обращение: '+$_.Exception.Message);[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Ошибка')}
+})
 $isp.Add_Click({
   try {
     $isp.Enabled=$false; $out.Clear(); $status.Text='Проверка локальной сети и доступа в интернет...'
