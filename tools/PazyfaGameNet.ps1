@@ -57,8 +57,6 @@ $save.Text = 'Save report'
 $save.Location = New-Object System.Drawing.Point(20, 545)
 $save.Size = New-Object System.Drawing.Size(130, 30)
 $save.Anchor = 'Bottom,Left'
-$output.Anchor = 'Top,Bottom,Left,Right'
-$form.Controls.Add($output)
 $form.Controls.Add($save)
 
 $script:reportText = ''
