@@ -29,10 +29,10 @@ Measure a baseline and each profile under comparable conditions. Track median an
 
 ## Development stages
 1. Read-only observer and baseline logger.
-2. Reversible DNS and QoS profile management with explicit confirmation.
+2. Reversible DNS and QoS profile management with explicit confirmation, including manual per-app outbound caps for background traffic.
 3. Background service, UI-to-service communication, startup controls, and rollback.
 4. Optional WireGuard relay integration and direct-versus-tunnel comparison.
 5. Windows testing on the target PC and the friend's MTS Ethernet connection.
 
 ## Current status
-This document is a design specification, not a claim that the service or packet processing is already implemented or tested.
+The GUI currently has reversible DayZ DSCP marking and manual per-application outbound QoS throttling, plus DNS controls and diagnostics. This is not full packet interception: it does not inspect payloads, optimize arbitrary inbound packets, or change ISP-side scheduling. The background .NET service remains telemetry-only. Windows build/runtime testing is still required.
