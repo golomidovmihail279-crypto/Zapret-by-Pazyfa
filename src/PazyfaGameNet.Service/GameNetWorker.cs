@@ -56,30 +56,52 @@ public sealed class GameNetWorker(
             }).ToList();
 
         var probes = new List<ProbeSample>();
-        using var ping = new Ping();
         foreach (var host in _options.ProbeHosts.Take(4))
         {
-            try
+            var times = new List<long>();
+            var failed = 0;
+            using var ping = new Ping();
+            for (var i = 0; i < 5; i++)
             {
-                var reply = await ping.SendPingAsync(host, 1500);
-                probes.Add(new ProbeSample(host, reply.Status.ToString(),
-                    reply.Status == IPStatus.Success ? reply.RoundtripTime : null));
+                try
+                {
+                    var reply = await ping.SendPingAsync(host, 1000);
+                    if (reply.Status == IPStatus.Success)
+                        times.Add(reply.RoundtripTime);
+                    else
+                        failed++;
+                }
+                catch (Exception ex) when (ex is PingException or SocketException)
+                {
+                    failed++;
+                }
             }
-            catch (Exception ex) when (ex is PingException or SocketException)
-            {
-                probes.Add(new ProbeSample(host, "Error", null));
-            }
+
+            var jitter = times.Count > 1
+                ? times.Zip(times.Skip(1), (a, b) => Math.Abs(b - a)).Average()
+                : (double?)null;
+            probes.Add(new ProbeSample(
+                host,
+                times.Count == 0 ? "NoReply" : failed == 0 ? "Success" : "PartialLoss",
+                times.Count == 0 ? null : (long)Math.Round(times.Average()),
+                times.Count == 0 ? null : times.Min(),
+                times.Count == 0 ? null : times.Max(),
+                Math.Round(failed / 5d * 100d, 1),
+                jitter is null ? null : Math.Round(jitter.Value, 1)));
         }
 
         var wanted = new HashSet<string>(
             _options.GameProcessNames.Select(x => x.Trim().ToLowerInvariant()),
             StringComparer.OrdinalIgnoreCase);
         var gameConnections = ReadTcpConnections()
-            .Where(c => c.ProcessName is not null &&
-                        wanted.Contains(Path.GetFileNameWithoutExtension(c.ProcessName).ToLowerInvariant()))
+            .Where(c => wanted.Contains(c.ProcessName.ToLowerInvariant()))
+            .ToList();
+        var gameUdpEndpoints = ReadUdpEndpoints()
+            .Where(c => wanted.Contains(c.ProcessName.ToLowerInvariant()))
             .ToList();
 
-        return new NetworkSample(DateTimeOffset.UtcNow, adapters, probes, gameConnections);
+        return new NetworkSample(DateTimeOffset.UtcNow, adapters, probes,
+            gameConnections, gameUdpEndpoints);
     }
 
     private static List<GameConnectionSample> ReadTcpConnections()
@@ -109,11 +131,40 @@ public sealed class GameNetWorker(
         return result;
     }
 
-    private static IEnumerable<string> RunNetstat()
+ 
+    private static List<GameUdpEndpointSample> ReadUdpEndpoints()
+    {
+        var processNames = Process.GetProcesses()
+            .Select(p =>
+            {
+                try { return (p.Id, p.ProcessName); }
+                catch { return (p.Id, (string?)null); }
+                finally { p.Dispose(); }
+            })
+            .Where(x => x.Item2 is not null)
+            .GroupBy(x => x.Id)
+            .ToDictionary(x => x.Key, x => x.First().Item2!);
+
+        var result = new List<GameUdpEndpointSample>();
+        try
+        {
+            foreach (var line in RunNetstat("-ano -p udp"))
+            {
+                var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 4 || !int.TryParse(parts[^1], out var pid)) continue;
+                if (!processNames.TryGetValue(pid, out var name)) continue;
+                result.Add(new GameUdpEndpointSample(name, parts[1]));
+            }
+        }
+        catch { /* UDP metadata is best-effort and must never stop telemetry. */ }
+        return result;
+    }
+
+    private static IEnumerable<string> RunNetstat(string arguments = "-ano -p tcp")
     {
         using var process = new Process
         {
-            StartInfo = new ProcessStartInfo("netstat.exe", "-ano -p tcp")
+            StartInfo = new ProcessStartInfo("netstat.exe", arguments)
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -132,14 +183,19 @@ public sealed record NetworkSample(
     DateTimeOffset TimestampUtc,
     List<AdapterSample> Adapters,
     List<ProbeSample> Probes,
-    List<GameConnectionSample> GameConnections);
+    List<GameConnectionSample> GameConnections,
+    List<GameUdpEndpointSample> GameUdpEndpoints);
 
 public sealed record AdapterSample(
     string Name, string Type, long BytesReceived, long BytesSent,
     long PacketsReceived, long PacketsSent,
     long IncomingDiscards, long OutgoingDiscards);
 
-public sealed record ProbeSample(string Host, string Status, long? RoundtripMs);
+public sealed record ProbeSample(
+    string Host, string Status, long? AverageRoundtripMs,
+    long? MinRoundtripMs, long? MaxRoundtripMs,
+    double PacketLossPercent, double? ApproximateJitterMs);
 
 public sealed record GameConnectionSample(
     string ProcessName, string LocalEndpoint, string RemoteEndpoint, string State);
+public sealed record GameUdpEndpointSample(string ProcessName, string LocalEndpoint);
