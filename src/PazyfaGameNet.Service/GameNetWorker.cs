@@ -30,8 +30,8 @@ public sealed class GameNetWorker(
                 var json = JsonSerializer.Serialize(sample);
                 await File.AppendAllTextAsync(_logPath, json + Environment.NewLine, stoppingToken);
                 logger.LogInformation(
-                    "Network sample: {AdapterCount} adapters, {GameConnectionCount} game TCP connections.",
-                    sample.Adapters.Count, sample.GameConnections.Count);
+                    "Network sample: {AdapterCount} adapters, {GameTcpConnectionCount} game TCP connections, {GameUdpEndpointCount} game UDP endpoints.",
+                    sample.Adapters.Count, sample.GameConnections.Count, sample.GameUdpEndpoints.Count);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
