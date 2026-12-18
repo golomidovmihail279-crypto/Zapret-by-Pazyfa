@@ -35,4 +35,4 @@ Measure a baseline and each profile under comparable conditions. Track median an
 5. Windows testing on the target PC and the friend's MTS Ethernet connection.
 
 ## Current status
-The GUI currently has reversible DayZ DSCP marking and manual per-application outbound QoS throttling, plus DNS controls and diagnostics. This is not full packet interception: it does not inspect payloads, optimize arbitrary inbound packets, or change ISP-side scheduling. The background .NET service remains telemetry-only. Windows build/runtime testing is still required.
+The GUI currently has reversible DayZ DSCP marking and manual per-application outbound QoS throttling, plus DNS controls and diagnostics. This is not full packet interception: it does not inspect payloads, optimize arbitrary inbound packets, or change ISP-side scheduling. The background .NET service remains telemetry-only. It now records per-adapter receive/send byte rates between samples and includes UDP endpoint metadata for configured game process names; this is still not packet capture or per-flow bandwidth accounting. Windows build/runtime testing is still required.
