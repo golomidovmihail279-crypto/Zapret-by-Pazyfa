@@ -59,3 +59,92 @@ powershell.exe -NoProfile -File .\tools\GameNetworkCheck.ps1 -Target "server.exa
 ## Лицензия
 
 MIT. См. [LICENSE](LICENSE).
+
+## Pazyfa GameNet Optimizer
+
+Скрипт `tools/GameNetOptimizer.ps1` сначала работает в режиме **Audit**: показывает активный физический сетевой адаптер, состояние RSS, шлюз и DNS, а также сравнивает ping до роутера и до указанного игрового сервера. Он помогает отделить проблемы домашнего Wi-Fi/кабеля от проблем за пределами домашней сети.
+
+### Проверка без изменений
+
+Открой PowerShell в папке проекта:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode Audit -Target "адрес-игрового-сервера"
+```
+
+Если подключено несколько сетевых адаптеров, укажи нужный по имени:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode Audit -InterfaceAlias "Ethernet" -Target "адрес-игрового-сервера"
+```
+
+### Необязательная настройка RSS
+
+RSS (Receive Side Scaling) распределяет обработку входящего сетевого трафика между процессорами. Это может помочь сетевой производительности на совместимых адаптерах под нагрузкой, но **не гарантирует уменьшение игрового ping**. Wi-Fi-адаптеры часто не поддерживают RSS.
+
+Только если аудит показывает, что совместимый адаптер поддерживает RSS, но функция выключена, можно отдельно запустить PowerShell **от имени администратора**:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode OptimizeRss -InterfaceAlias "Ethernet" -Confirm
+```
+
+Включение RSS может на короткое время перезапустить сетевой адаптер и оборвать соединение. Исходное состояние сохраняется в `%LOCALAPPDATA%\Zapret-by-Pazyfa\backups\rss-backup.json`.
+
+Чтобы вернуть исходное состояние:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetOptimizer.ps1 -Mode RestoreRss -InterfaceAlias "Ethernet" -Confirm
+```
+
+Можно сначала посмотреть план действий без изменений, используя `-WhatIf`.
+
+### Что скрипт намеренно не делает
+
+Он не меняет DNS, MTU, маршруты, брандмауэр, реестр, TCP autotuning, Nagle, приоритеты процессов или скрытые параметры драйверов. Подобные универсальные «gaming tweaks» часто не уменьшают задержку, а иногда ухудшают стабильность. В проекте не обещается обход интернет-ограничений или гарантированное снижение ping.
+
+Для настоящего улучшения соединения сначала сравни ping до шлюза и игрового сервера, проверь соединение по Ethernet вместо Wi-Fi, а также измерь задержку в простое и во время загрузки. Если ping резко растёт при загрузке/выгрузке, узким местом может быть очередь роутера (bufferbloat); это обычно решается настройкой QoS/SQM на совместимом роутере, а не случайными параметрами Windows.
+
+Официальная документация Microsoft:
+- [Get-NetAdapterRss](https://learn.microsoft.com/powershell/module/netadapter/get-netadapterrss)
+- [Enable-NetAdapterRss](https://learn.microsoft.com/powershell/module/netadapter/enable-netadapterrss)
+- [Receive Side Scaling overview](https://learn.microsoft.com/windows-hardware/drivers/network/introduction-to-receive-side-scaling)
+
+## Подробная диагностика для игр
+
+Новая программа `tools/GameNetDiagnostics.ps1` делает расширенную read-only проверку:
+
+- находит активный адаптер, скорость линка, шлюз, DNS, состояние RSS и важные расширенные свойства адаптера;
+- измеряет ping, потери, p95 и примерный jitter до шлюза, игрового IP и контрольного узла;
+- при `-MonitorSeconds 60` записывает ping до роутера и игрового сервера во время скачивания/отдачи, чтобы выявить симптомы bufferbloat;
+- по флагу `-TraceRoute` сохраняет маршрут до игрового IP;
+- создаёт TXT и JSON отчёты, а для теста под нагрузкой — CSV.
+
+Запуск:
+
+    powershell.exe -NoProfile -File .\tools\GameNetDiagnostics.ps1 -Target "IP_ИЛИ_АДРЕС_ИГРОВОГО_СЕРВЕРА" -MonitorSeconds 60 -TraceRoute
+
+Во время теста под нагрузкой нажми Enter, затем запусти Waveform Bufferbloat Test или обычный тест скорости в отдельном окне. Отчёты сохраняются локально в `reports/`; эта папка исключена из Git, потому что в отчётах есть сведения о локальной сети.
+
+Быстрый запуск через `Run-GameNetDiagnostics.bat` тоже доступен. Скрипту не нужны права администратора и он ничего не меняет в Windows.
+
+Подробные рекомендации по чтению отчётов, SQM/CAKE, Wi-Fi, маршрутизации и обращениям к провайдеру: [docs/GAMING-NETWORK-GUIDE-RU.md](docs/GAMING-NETWORK-GUIDE-RU.md).
+
+
+Если Windows блокирует скачанный PowerShell-файл, предварительно проверь его содержимое и при необходимости сними блокировку только с него: `Unblock-File -Path .\tools\GameNetDiagnostics.ps1`. Системную ExecutionPolicy менять не нужно.
+
+
+## Сравнение DNS-серверов
+
+Скрипт `tools/GameNetDnsBenchmark.ps1` сравнивает Cloudflare, Google и Quad9 по времени DNS-ответа на нескольких доменах. Он ничего не меняет в настройках Windows и сохраняет JSON/CSV отчёты в `reports/`.
+
+Запуск:
+
+```powershell
+powershell.exe -NoProfile -File .\tools\GameNetDnsBenchmark.ps1
+```
+
+Важно: это тест только скорости разрешения доменных имён. Он не измеряет ping до DayZ и не улучшает уже установленное игровое соединение. Выбирать DNS для постоянного использования следует с учётом надёжности, приватности и доступности, а не только минимального времени одного теста.
+
+### Проверка маршрута через туннель
+
+Если у пользователя уже есть легально настроенный и доверенный сетевой туннель, сравнивай соединение до одного и того же IP игрового сервера отдельно без него и с ним. Запускай `GameNetDiagnostics.ps1` в обоих состояниях и сравнивай средний ping, p95, jitter и потери. Туннель оставляй только если несколько повторных тестов показывают реальное улучшение. Он может как улучшить, так и ухудшить маршрут. Проект не устанавливает неизвестные туннели и не подключается к сторонним серверам автоматически.
