@@ -31,6 +31,16 @@ jobs:
       - name: Build GameNet service
         run: dotnet build .\src\PazyfaGameNet.Service\PazyfaGameNet.Service.csproj --configuration Release
 
+      - name: Publish self-contained Windows x64 service
+        run: dotnet publish .\src\PazyfaGameNet.Service\PazyfaGameNet.Service.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -o .\artifacts\PazyfaGameNet-Service-win-x64
+
+      - name: Upload service build
+        uses: actions/upload-artifact@v4
+        with:
+          name: PazyfaGameNet-Service-win-x64
+          path: .\artifacts\PazyfaGameNet-Service-win-x64\
+          if-no-files-found: error
+
       - name: Validate PowerShell syntax
         shell: pwsh
         run: |
