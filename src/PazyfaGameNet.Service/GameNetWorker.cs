@@ -14,6 +14,8 @@ public sealed class GameNetWorker(
     private readonly string _logPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
         "Pazyfa", "GameNet", "telemetry.jsonl");
+    private readonly Dictionary<string, (long Received, long Sent, DateTimeOffset At)> _previousAdapterCounters =
+        new(StringComparer.OrdinalIgnoreCase);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -43,17 +45,34 @@ public sealed class GameNetWorker(
 
     private async Task<NetworkSample> CollectSampleAsync(CancellationToken token)
     {
-        var adapters = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.OperationalStatus == OperationalStatus.Up)
-            .Select(n =>
+        var sampledAt = DateTimeOffset.UtcNow;
+        var adapters = new List<AdapterSample>();
+        foreach (var network in NetworkInterface.GetAllNetworkInterfaces()
+                     .Where(n => n.OperationalStatus == OperationalStatus.Up))
+        {
+            var stats = network.GetIPStatistics();
+            var received = stats.BytesReceived;
+            var sent = stats.BytesSent;
+            double? receiveRate = null;
+            double? sendRate = null;
+
+            if (_previousAdapterCounters.TryGetValue(network.Id, out var previous))
             {
-                var stats = n.GetIPStatistics();
-                return new AdapterSample(
-                    n.Name, n.NetworkInterfaceType.ToString(),
-                    stats.BytesReceived, stats.BytesSent,
-                    stats.UnicastPacketsReceived, stats.UnicastPacketsSent,
-                    stats.IncomingPacketsDiscarded, stats.OutgoingPacketsDiscarded);
-            }).ToList();
+                var elapsed = (sampledAt - previous.At).TotalSeconds;
+                if (elapsed > 0 && received >= previous.Received && sent >= previous.Sent)
+                {
+                    receiveRate = (received - previous.Received) / elapsed;
+                    sendRate = (sent - previous.Sent) / elapsed;
+                }
+            }
+
+            _previousAdapterCounters[network.Id] = (received, sent, sampledAt);
+            adapters.Add(new AdapterSample(
+                network.Name, network.NetworkInterfaceType.ToString(),
+                received, sent, receiveRate, sendRate,
+                stats.UnicastPacketsReceived, stats.UnicastPacketsSent,
+                stats.IncomingPacketsDiscarded, stats.OutgoingPacketsDiscarded));
+        }
 
         var probes = new List<ProbeSample>();
         foreach (var host in _options.ProbeHosts.Take(4))
@@ -100,7 +119,7 @@ public sealed class GameNetWorker(
             .Where(c => wanted.Contains(c.ProcessName.ToLowerInvariant()))
             .ToList();
 
-        return new NetworkSample(DateTimeOffset.UtcNow, adapters, probes,
+        return new NetworkSample(sampledAt, adapters, probes,
             gameConnections, gameUdpEndpoints);
     }
 
@@ -148,19 +167,19 @@ public sealed class GameNetWorker(
         var result = new List<GameUdpEndpointSample>();
         try
         {
-            foreach (var line in RunNetstat("-ano -p udp"))
+            foreach (var line in RunNetstat("-ano -p udp", "UDP"))
             {
                 var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length < 4 || !int.TryParse(parts[^1], out var pid)) continue;
                 if (!processNames.TryGetValue(pid, out var name)) continue;
-                result.Add(new GameUdpEndpointSample(name, parts[1]));
+                result.Add(new GameUdpEndpointSample(name, parts[1], parts[2], pid));
             }
         }
         catch { /* UDP metadata is best-effort and must never stop telemetry. */ }
         return result;
     }
 
-    private static IEnumerable<string> RunNetstat(string arguments = "-ano -p tcp")
+    private static IEnumerable<string> RunNetstat(string arguments = "-ano -p tcp", string protocol = "TCP")
     {
         using var process = new Process
         {
@@ -175,7 +194,7 @@ public sealed class GameNetWorker(
         var output = process.StandardOutput.ReadToEnd();
         process.WaitForExit(3000);
         return output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-            .Where(line => line.Contains("TCP", StringComparison.OrdinalIgnoreCase));
+            .Where(line => line.TrimStart().StartsWith(protocol, StringComparison.OrdinalIgnoreCase));
     }
 }
 
@@ -188,6 +207,7 @@ public sealed record NetworkSample(
 
 public sealed record AdapterSample(
     string Name, string Type, long BytesReceived, long BytesSent,
+    double? ReceiveBytesPerSecond, double? SendBytesPerSecond,
     long PacketsReceived, long PacketsSent,
     long IncomingDiscards, long OutgoingDiscards);
 
@@ -198,4 +218,4 @@ public sealed record ProbeSample(
 
 public sealed record GameConnectionSample(
     string ProcessName, string LocalEndpoint, string RemoteEndpoint, string State);
-public sealed record GameUdpEndpointSample(string ProcessName, string LocalEndpoint);
+public sealed record GameUdpEndpointSample(string ProcessName, string LocalEndpoint, string RemoteEndpoint, int ProcessId);
