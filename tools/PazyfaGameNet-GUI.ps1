@@ -17,12 +17,52 @@ $bench=New-Object Windows.Forms.Button; $bench.Text='Сравнить DNS'; $ben
 $apply=New-Object Windows.Forms.Button; $apply.Text='Применить DNS'; $apply.Location='385,148'; $apply.Size='125,30'; $f.Controls.Add($apply)
 $restore=New-Object Windows.Forms.Button; $restore.Text='Вернуть DNS'; $restore.Location='520,148'; $restore.Size='125,30'; $f.Controls.Add($restore)
 $flush=New-Object Windows.Forms.Button; $flush.Text='Очистить DNS-кэш'; $flush.Location='655,148'; $flush.Size='145,30'; $f.Controls.Add($flush)
-$out=New-Object Windows.Forms.TextBox; $out.Multiline=$true; $out.ReadOnly=$true; $out.ScrollBars='Vertical'; $out.Font=New-Object Drawing.Font('Consolas',9); $out.Location='20,195'; $out.Size='790,390'; $out.Anchor='Top,Bottom,Left,Right'; $f.Controls.Add($out)
+$isp=New-Object Windows.Forms.Button; $isp.Text='Диагностика интернета / провайдера'; $isp.Location='20,185'; $isp.Size='245,30'; $f.Controls.Add($isp)
+$out=New-Object Windows.Forms.TextBox; $out.Multiline=$true; $out.ReadOnly=$true; $out.ScrollBars='Vertical'; $out.Font=New-Object Drawing.Font('Consolas',9); $out.Location='20,225'; $out.Size='790,360'; $out.Anchor='Top,Bottom,Left,Right'; $f.Controls.Add($out)
 $status=New-Object Windows.Forms.Label; $status.Text='Готово. Настройки сети не меняются без подтверждения.'; $status.Location='20,595'; $status.Size='780,22'; $status.Anchor='Bottom,Left'; $f.Controls.Add($status)
 Log 'Диагностика не гарантирует снижение ping. DNS не меняет маршрут игрового трафика.'
 $run.Add_Click({ try { $run.Enabled=$false; $status.Text='Идёт проверка...'; $out.Clear(); $cfg=Get-ActiveConfig; $hosts=@(); if($cfg){$gw=$cfg.IPv4DefaultGateway.NextHop; $hosts+=@{Name='Роутер';Host=$gw}; Log ('Адаптер: '+$cfg.InterfaceAlias+'; шлюз: '+$gw); Log ('DNS сейчас: '+($cfg.DnsServer.ServerAddresses -join ', '))} else {Log 'Активный IPv4-шлюз не найден.'}; $hosts+=@{Name='Интернет';Host='1.1.1.1'}; if($target.Text.Trim()){$hosts+=@{Name='Игровой сервер';Host=$target.Text.Trim()}}; foreach($x in $hosts){$v=@();$lost=0; for($i=0;$i -lt 15;$i++){try{$r=Test-Connection -ComputerName $x.Host -Count 1 -ErrorAction Stop | Select-Object -First 1; if($r.StatusCode -eq 0){$v+= [double]$r.ResponseTime}else{$lost++}}catch{$lost++}; [Windows.Forms.Application]::DoEvents()}; if($v.Count){$avg=[math]::Round(($v|Measure-Object -Average).Average,1);$mn=($v|Measure-Object -Minimum).Minimum;$mx=($v|Measure-Object -Maximum).Maximum; Log ($x.Name+': avg '+$avg+' ms; min '+$mn+'; max '+$mx+'; ICMP loss '+([math]::Round($lost/15*100,1))+'%')}else{Log ($x.Name+': ICMP-ответов нет; возможно, ICMP блокируется.')}}; if($target.Text.Trim()){Log 'Маршрут (tracert, до 10 узлов):'; (& tracert.exe -d -h 10 -w 700 $target.Text.Trim()) | ForEach-Object {Log ([string]$_)}}; Log 'Важно: ICMP-тест не измеряет напрямую UDP-трафик DayZ.'; $status.Text='Проверка завершена' } catch {Log ('Ошибка: '+$_.Exception.Message);$status.Text='Ошибка'} finally{$run.Enabled=$true} })
 $bench.Add_Click({$bench.Enabled=$false; try {foreach($ip in @('1.1.1.1','8.8.8.8','9.9.9.9')){$t=@();1..4|ForEach-Object{$sw=[Diagnostics.Stopwatch]::StartNew();try{Resolve-DnsName example.com -Type A -Server $ip -DnsOnly -ErrorAction Stop|Out-Null;$sw.Stop();$t+=$sw.Elapsed.TotalMilliseconds}catch{$sw.Stop()}};if($t.Count){Log ($ip+': DNS lookup avg '+[math]::Round(($t|Measure-Object -Average).Average,1)+' ms')}else{Log ($ip+': нет ответа')}};Log 'Быстрый DNS не означает меньший игровой ping.'}finally{$bench.Enabled=$true}})
 $apply.Add_Click({try{if(-not(Test-Admin)){throw 'Запусти программу от имени администратора.'};$c=Get-ActiveConfig;if(-not$c){throw 'Не найден активный IPv4-адаптер.'};$sets=@(@('1.1.1.1','1.0.0.1'),@('8.8.8.8','8.8.4.4'),@('9.9.9.9','149.112.112.112'));$s=$sets[$dns.SelectedIndex];$q=[Windows.Forms.MessageBox]::Show(('Установить DNS '+($s -join ', ')+' для '+$c.InterfaceAlias+'? Исходные настройки будут сохранены.'),'Подтверждение',[Windows.Forms.MessageBoxButtons]::YesNo);if($q -ne [Windows.Forms.DialogResult]::Yes){return};$p=Join-Path $env:ProgramData 'PazyfaGameNet';New-Item -ItemType Directory -Path $p -Force|Out-Null;$old=(Get-DnsClientServerAddress -InterfaceIndex $c.InterfaceIndex -AddressFamily IPv4).ServerAddresses;[pscustomobject]@{Index=$c.InterfaceIndex;Name=$c.InterfaceAlias;Servers=@($old)}|ConvertTo-Json|Set-Content (Join-Path $p 'dns-backup.json') -Encoding UTF8;Set-DnsClientServerAddress -InterfaceIndex $c.InterfaceIndex -ServerAddresses $s;Clear-DnsClientCache;Log ('DNS установлен: '+($s -join ', ')+'. Исходные настройки сохранены.')}catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Не удалось применить DNS');Log ('Ошибка DNS: '+$_.Exception.Message)}})
 $restore.Add_Click({try{if(-not(Test-Admin)){throw 'Запусти программу от имени администратора.'};$p=Join-Path $env:ProgramData 'PazyfaGameNet\dns-backup.json';if(-not(Test-Path $p)){throw 'Резервная копия DNS не найдена.'};$b=Get-Content $p -Raw|ConvertFrom-Json;$a=@($b.Servers);if($a.Count -and $a[0]){Set-DnsClientServerAddress -InterfaceIndex ([int]$b.Index) -ServerAddresses $a}else{Set-DnsClientServerAddress -InterfaceIndex ([int]$b.Index) -ResetServerAddresses};Clear-DnsClientCache;Remove-Item $p -Force;Log ('Исходный DNS восстановлен для '+$b.Name)}catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Не удалось восстановить DNS');Log ('Ошибка восстановления: '+$_.Exception.Message)}})
+$isp.Add_Click({
+  try {
+    $isp.Enabled=$false; $out.Clear(); $status.Text='Проверка локальной сети и доступа в интернет...'
+    Log '=== ДИАГНОСТИКА ИНТЕРНЕТА ==='
+    Log 'Проверяются только доступные с этого ПК признаки. Проверка не меняет настройки.'
+    $cfg=Get-ActiveConfig
+    if(-not $cfg) {
+      Log 'IPv4: активный адаптер со шлюзом не найден.'
+      $up=Get-NetAdapter | Where-Object {$_.Status -eq 'Up'}
+      if($up){Log ('Активные адаптеры: '+(($up | ForEach-Object {$_.Name+' ('+$_.InterfaceDescription+')'}) -join '; '))}else{Log 'Нет активных сетевых адаптеров.'}
+      Log 'Вывод: сначала проверь кабель, Wi-Fi и подключение к роутеру.'
+    } else {
+      $gw=$cfg.IPv4DefaultGateway.NextHop
+      Log ('Адаптер: '+$cfg.InterfaceAlias+'; IPv4: '+$cfg.IPv4Address.IPAddress+'; шлюз: '+$gw)
+      Log ('DNS: '+($cfg.DnsServer.ServerAddresses -join ', '))
+      $g=Test-Connection -ComputerName $gw -Count 3 -Quiet -ErrorAction SilentlyContinue
+      Log ('Ответ роутера по ICMP: '+[string]$g+' (отсутствие ответа само по себе не доказывает неисправность).')
+      $ip=Test-Connection -ComputerName '1.1.1.1' -Count 3 -Quiet -ErrorAction SilentlyContinue
+      Log ('Ответ внешнего IP 1.1.1.1 по ICMP: '+[string]$ip+' (ICMP может блокироваться).')
+      $tcp=$false
+      try {$tcp=(Test-NetConnection -ComputerName '1.1.1.1' -Port 443 -InformationLevel Quiet -WarningAction SilentlyContinue)} catch {}
+      Log ('TCP-доступ к 1.1.1.1:443: '+[string]$tcp)
+      $dnsOk=$false
+      try {Resolve-DnsName 'example.com' -Type A -DnsOnly -ErrorAction Stop | Out-Null; $dnsOk=$true} catch {}
+      Log ('DNS-разрешение example.com: '+[string]$dnsOk)
+      if($tcp -and $dnsOk) {
+        Log 'Вывод: с этого ПК есть базовый доступ в интернет. Если отдельные приложения не работают, проблема может быть в приложении, фильтрации или конкретном сервисе.'
+      } elseif($tcp -and -not $dnsOk) {
+        Log 'Вывод: внешний TCP доступ есть, но DNS не работает. Возможна проблема DNS.'
+      } elseif(-not $tcp) {
+        Log 'Вывод: внешний TCP-тест не прошёл. Возможны проблемы роутера, линии или провайдера; по одному ПК точную причину определить нельзя.'
+      }
+    }
+    Log 'ВАЖНО: если интернет не работает также на телефоне и втором ПК, это сильный признак проблемы роутера, линии или провайдера, а не Windows.'
+    Log 'Следующий шаг: не нажимать Reset и не менять DNS вслепую; обратиться к провайдеру и попросить проверить линию и сессию подключения.'
+    $status.Text='Диагностика завершена; смотри вывод ниже.'
+  } catch {Log ('Ошибка диагностики: '+$_.Exception.Message);$status.Text='Ошибка диагностики'}
+  finally {$isp.Enabled=$true}
+})
 $flush.Add_Click({try{Clear-DnsClientCache;Log 'DNS-кэш очищен.'}catch{Log ('Ошибка очистки: '+$_.Exception.Message)}})
 [void]$f.ShowDialog()
