@@ -90,3 +90,21 @@ GUI проверяет ICMP-задержку до шлюза, контрольн
 В GUI добавлены ручные правила Windows QoS для выбранного приложения: укажи имя EXE и лимит в Кбит/с, затем подтверди создание. Правило ограничивает исходящий трафик указанного приложения; входящую скорость загрузки оно напрямую не ограничивает. DayZ_x64.exe запрещён для этого фонового лимитера. Снять можно только правило с именем Pazyfa для указанного EXE. Нужны права администратора.
 
 Это помогает уменьшить конкуренцию за исходящий канал на самом ПК, если выбранное приложение действительно создаёт upload-нагрузку. Не включай лимит для системных процессов и не ставь слишком низкое значение: это может нарушить синхронизацию и отправку файлов. QoS не перехватывает содержимое всех пакетов и не управляет сетью МТС.
+
+## Pazyfa GameNet background service
+
+GitHub Actions workflow \`.github/workflows/gamenet-build.yml\` builds the .NET 8 service for Windows x64, validates the GUI PowerShell syntax, and publishes a self-contained service artifact named \`PazyfaGameNet-Service-win-x64\`.
+
+After downloading and extracting that artifact, place \`Install-PazyfaGameNet-Service.ps1\` beside \`PazyfaGameNet.Service.exe\` and run PowerShell as Administrator:
+
+\`\`\`powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-PazyfaGameNet-Service.ps1
+\`\`\`
+
+The script asks before installation, creates the automatic Windows service \`PazyfaGameNet\`, and starts it. To remove only the service (without deleting the executable or telemetry), run:
+
+\`\`\`powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-PazyfaGameNet-Service.ps1 -Remove
+\`\`\`
+
+The service writes JSON Lines telemetry to \`%ProgramData%\Pazyfa\GameNet\telemetry.jsonl\`. It records adapter byte counters, estimated receive/send rates and link utilization, ICMP probe summaries, TCP connection metadata, and UDP endpoint metadata for DayZ processes. The first adapter sample has no rate because a previous counter sample is needed. UDP endpoint metadata is not a measurement of game UDP latency or per-process bandwidth. The service does not capture packet payloads, change routes, or tune the ISP connection.
