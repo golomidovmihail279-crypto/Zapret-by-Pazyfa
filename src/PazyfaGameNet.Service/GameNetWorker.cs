@@ -67,9 +67,18 @@ public sealed class GameNetWorker(
             }
 
             _previousAdapterCounters[network.Id] = (received, sent, sampledAt);
+            var linkSpeed = network.Speed > 0 ? network.Speed : 0;
+            double? receiveUtilization = linkSpeed > 0 && receiveRate.HasValue
+                ? Math.Round(receiveRate.Value * 8d / linkSpeed * 100d, 2)
+                : null;
+            double? sendUtilization = linkSpeed > 0 && sendRate.HasValue
+                ? Math.Round(sendRate.Value * 8d / linkSpeed * 100d, 2)
+                : null;
+
             adapters.Add(new AdapterSample(
                 network.Name, network.NetworkInterfaceType.ToString(),
-                received, sent, receiveRate, sendRate,
+                received, sent, receiveRate, sendRate, linkSpeed,
+                receiveUtilization, sendUtilization,
                 stats.UnicastPacketsReceived, stats.UnicastPacketsSent,
                 stats.IncomingPacketsDiscarded, stats.OutgoingPacketsDiscarded));
         }
@@ -208,6 +217,8 @@ public sealed record NetworkSample(
 public sealed record AdapterSample(
     string Name, string Type, long BytesReceived, long BytesSent,
     double? ReceiveBytesPerSecond, double? SendBytesPerSecond,
+    long LinkSpeedBitsPerSecond,
+    double? ReceiveUtilizationPercent, double? SendUtilizationPercent,
     long PacketsReceived, long PacketsSent,
     long IncomingDiscards, long OutgoingDiscards);
 
