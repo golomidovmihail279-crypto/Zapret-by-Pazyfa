@@ -1,0 +1,142 @@
+# Pazyfa GameNet - Windows 10/11 GUI
+# Read-only network diagnostics. No DNS, route, firewall, registry or driver changes.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Pazyfa GameNet'
+$form.Size = New-Object System.Drawing.Size(760, 590)
+$form.StartPosition = 'CenterScreen'
+$form.MinimumSize = New-Object System.Drawing.Size(680, 500)
+
+$title = New-Object System.Windows.Forms.Label
+$title.Text = 'PAZYFA GAMENET  |  Stability + Ping'
+$title.Font = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)
+$title.Location = New-Object System.Drawing.Point(18, 14)
+$title.Size = New-Object System.Drawing.Size(700, 34)
+$form.Controls.Add($title)
+
+$hint = New-Object System.Windows.Forms.Label
+$hint.Text = 'Enter the DayZ server IP/hostname. The test does not change Windows settings.'
+$hint.Location = New-Object System.Drawing.Point(20, 58)
+$hint.Size = New-Object System.Drawing.Size(700, 24)
+$form.Controls.Add($hint)
+
+$target = New-Object System.Windows.Forms.TextBox
+$target.Location = New-Object System.Drawing.Point(20, 88)
+$target.Size = New-Object System.Drawing.Size(470, 28)
+$target.Text = '1.1.1.1'
+$form.Controls.Add($target)
+
+$run = New-Object System.Windows.Forms.Button
+$run.Text = 'Run stability test'
+$run.Location = New-Object System.Drawing.Point(505, 86)
+$run.Size = New-Object System.Drawing.Size(210, 32)
+$form.Controls.Add($run)
+
+$status = New-Object System.Windows.Forms.Label
+$status.Text = 'Ready'
+$status.Location = New-Object System.Drawing.Point(20, 130)
+$status.Size = New-Object System.Drawing.Size(690, 24)
+$form.Controls.Add($status)
+
+$output = New-Object System.Windows.Forms.TextBox
+$output.Location = New-Object System.Drawing.Point(20, 160)
+$output.Size = New-Object System.Drawing.Size(695, 340)
+$output.Multiline = $true
+$output.ReadOnly = $true
+$output.ScrollBars = 'Vertical'
+$output.Font = New-Object System.Drawing.Font('Consolas', 9)
+$output.Anchor = 'Top,Bottom,Left,Right'
+$form.Controls.Add($output)
+
+$save = New-Object System.Windows.Forms.Button
+$save.Text = 'Save report'
+$save.Location = New-Object System.Drawing.Point(20, 515)
+$save.Size = New-Object System.Drawing.Size(130, 30)
+$save.Anchor = 'Bottom,Left'
+$form.Controls.Add($save)
+
+$script:reportText = ''
+$run.Add_Click({
+    $hostName = $target.Text.Trim()
+    if ([string]::IsNullOrWhiteSpace($hostName)) {
+        [System.Windows.Forms.MessageBox]::Show('Enter the game server IP or hostname.') | Out-Null
+        return
+    }
+    $run.Enabled = $false
+    $status.Text = 'Testing...'
+    $output.Clear()
+    $form.Refresh()
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('Pazyfa GameNet report - ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+    $lines.Add('Target: ' + $hostName)
+    $lines.Add('')
+    try {
+        $adapter = Get-NetIPConfiguration | Where-Object { $_.NetAdapter.Status -eq 'Up' -and $_.IPv4DefaultGateway } | Select-Object -First 1
+        $gateway = $null
+        if ($adapter) {
+            $gateway = $adapter.IPv4DefaultGateway.NextHop
+            $lines.Add('Adapter: ' + $adapter.InterfaceAlias)
+            $lines.Add('Gateway: ' + $gateway)
+            $lines.Add('DNS: ' + (($adapter.DnsServer.ServerAddresses -join ', ')))
+        } else {
+            $lines.Add('Adapter/gateway: not detected')
+        }
+        $lines.Add('')
+        foreach ($item in @(@{Name='Router'; Host=$gateway}, @{Name='Game server'; Host=$hostName})) {
+            if (-not $item.Host) { continue }
+            $lines.Add('--- ' + $item.Name + ': ' + $item.Host + ' ---')
+            $samples = @()
+            for ($i=1; $i -le 25; $i++) {
+                try {
+                    $reply = Test-Connection -ComputerName $item.Host -Count 1 -Quiet:$false -ErrorAction Stop | Select-Object -First 1
+                    if ($reply.StatusCode -eq 0) { $samples += [double]$reply.ResponseTime }
+                } catch {}
+                [System.Windows.Forms.Application]::DoEvents()
+            }
+            if ($samples.Count -gt 0) {
+                $sorted = @($samples | Sort-Object)
+                $avg = [math]::Round(($samples | Measure-Object -Average).Average, 1)
+                $min = [math]::Round(($samples | Measure-Object -Minimum).Minimum, 1)
+                $max = [math]::Round(($samples | Measure-Object -Maximum).Maximum, 1)
+                $loss = [math]::Round((25 - $samples.Count) / 25 * 100, 1)
+                $p95Index = [math]::Max(0, [math]::Ceiling($sorted.Count * .95) - 1)
+                $p95 = $sorted[$p95Index]
+                $diffs = @()
+                for ($j=1; $j -lt $samples.Count; $j++) { $diffs += [math]::Abs($samples[$j] - $samples[$j-1]) }
+                $jitter = if ($diffs.Count) { [math]::Round(($diffs | Measure-Object -Average).Average, 1) } else { 0 }
+                $lines.Add("Replies: $($samples.Count)/25 | loss: $loss% | avg: $avg ms | min: $min ms | max: $max ms | p95: $p95 ms | approx jitter: $jitter ms")
+            } else {
+                $lines.Add('No ICMP replies. This may mean ICMP is blocked; it does not prove the game server is offline.')
+            }
+            $lines.Add('')
+        }
+        $lines.Add('Interpretation:')
+        $lines.Add('- High/lossy router result suggests local Wi-Fi, cable or router trouble.')
+        $lines.Add('- Clean router but poor game-server result suggests the external route/server/ISP.')
+        $lines.Add('- ICMP tests are indicators, not a direct measurement of DayZ UDP traffic.')
+        $lines.Add('- If latency rises during downloads, test router QoS/SQM; DNS changes do not reduce in-game ping.')
+        $lines.Add('')
+        $lines.Add('No network settings were changed.')
+    } catch {
+        $lines.Add('Diagnostic error: ' + $_.Exception.Message)
+    }
+    $script:reportText = $lines -join [Environment]::NewLine
+    $output.Text = $script:reportText
+    $status.Text = 'Test complete'
+    $run.Enabled = $true
+})
+$save.Add_Click({
+    if (-not $script:reportText) { return }
+    $dialog = New-Object System.Windows.Forms.SaveFileDialog
+    $dialog.Filter = 'Text report (*.txt)|*.txt'
+    $dialog.FileName = 'Pazyfa-GameNet-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt'
+    if ($dialog.ShowDialog() -eq 'OK') {
+        [System.IO.File]::WriteAllText($dialog.FileName, $script:reportText, [System.Text.Encoding]::UTF8)
+        $status.Text = 'Report saved'
+    }
+})
+[void]$form.ShowDialog()
