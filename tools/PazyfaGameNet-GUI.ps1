@@ -21,7 +21,13 @@ $isp=New-Object Windows.Forms.Button; $isp.Text='Диагностика инте
 $case=New-Object Windows.Forms.Button; $case.Text='Сформировать обращение'; $case.Location='275,185'; $case.Size='205,30'; $f.Controls.Add($case)
 $qosOn=New-Object Windows.Forms.Button; $qosOn.Text='Включить QoS для DayZ'; $qosOn.Location='20,225'; $qosOn.Size='190,30'; $f.Controls.Add($qosOn)
 $qosOff=New-Object Windows.Forms.Button; $qosOff.Text='Отключить QoS DayZ'; $qosOff.Location='220,225'; $qosOff.Size='190,30'; $f.Controls.Add($qosOff)
-$out=New-Object Windows.Forms.TextBox; $out.Multiline=$true; $out.ReadOnly=$true; $out.ScrollBars='Vertical'; $out.Font=New-Object Drawing.Font('Consolas',9); $out.Location='20,265'; $out.Size='790,320'; $out.Anchor='Top,Bottom,Left,Right'; $f.Controls.Add($out)
+$bgExeLabel=New-Object Windows.Forms.Label; $bgExeLabel.Text='Фоновое приложение (.exe)'; $bgExeLabel.Location='430,225'; $bgExeLabel.Size='175,22'; $f.Controls.Add($bgExeLabel)
+$bgExe=New-Object Windows.Forms.TextBox; $bgExe.Text='OneDrive.exe'; $bgExe.Location='430,248'; $bgExe.Size='145,24'; $f.Controls.Add($bgExe)
+$bgRateLabel=New-Object Windows.Forms.Label; $bgRateLabel.Text='Лимит исходящего трафика, Кбит/с'; $bgRateLabel.Location='585,225'; $bgRateLabel.Size='220,22'; $f.Controls.Add($bgRateLabel)
+$bgRate=New-Object Windows.Forms.TextBox; $bgRate.Text='512'; $bgRate.Location='585,248'; $bgRate.Size='75,24'; $f.Controls.Add($bgRate)
+$bgApply=New-Object Windows.Forms.Button; $bgApply.Text='Ограничить'; $bgApply.Location='670,246'; $bgApply.Size='105,28'; $f.Controls.Add($bgApply)
+$bgRemove=New-Object Windows.Forms.Button; $bgRemove.Text='Снять лимит'; $bgRemove.Location='430,280'; $bgRemove.Size='120,28'; $f.Controls.Add($bgRemove)
+$out=New-Object Windows.Forms.TextBox; $out.Multiline=$true; $out.ReadOnly=$true; $out.ScrollBars='Vertical'; $out.Font=New-Object Drawing.Font('Consolas',9); $out.Location='20,315'; $out.Size='790,270'; $out.Anchor='Top,Bottom,Left,Right'; $f.Controls.Add($out)
 $status=New-Object Windows.Forms.Label; $status.Text='Готово. Настройки сети не меняются без подтверждения.'; $status.Location='20,595'; $status.Size='780,22'; $status.Anchor='Bottom,Left'; $f.Controls.Add($status)
 Log 'Диагностика не гарантирует снижение ping. DNS не меняет маршрут игрового трафика.'
 $run.Add_Click({ try { $run.Enabled=$false; $status.Text='Идёт проверка...'; $out.Clear(); $cfg=Get-ActiveConfig; $hosts=@(); if($cfg){$gw=$cfg.IPv4DefaultGateway.NextHop; $hosts+=@{Name='Роутер';Host=$gw}; Log ('Адаптер: '+$cfg.InterfaceAlias+'; шлюз: '+$gw); Log ('DNS сейчас: '+($cfg.DnsServer.ServerAddresses -join ', '))} else {Log 'Активный IPv4-шлюз не найден.'}; $hosts+=@{Name='Интернет';Host='1.1.1.1'}; if($target.Text.Trim()){$hosts+=@{Name='Игровой сервер';Host=$target.Text.Trim()}}; foreach($x in $hosts){$v=@();$lost=0; for($i=0;$i -lt 15;$i++){try{$r=Test-Connection -ComputerName $x.Host -Count 1 -ErrorAction Stop | Select-Object -First 1; if($r.StatusCode -eq 0){$v+= [double]$r.ResponseTime}else{$lost++}}catch{$lost++}; [Windows.Forms.Application]::DoEvents()}; if($v.Count){$avg=[math]::Round(($v|Measure-Object -Average).Average,1);$mn=($v|Measure-Object -Minimum).Minimum;$mx=($v|Measure-Object -Maximum).Maximum; Log ($x.Name+': avg '+$avg+' ms; min '+$mn+'; max '+$mx+'; ICMP loss '+([math]::Round($lost/15*100,1))+'%')}else{Log ($x.Name+': ICMP-ответов нет; возможно, ICMP блокируется.')}}; if($target.Text.Trim()){Log 'Маршрут (tracert, до 10 узлов):'; (& tracert.exe -d -h 10 -w 700 $target.Text.Trim()) | ForEach-Object {Log ([string]$_)}}; Log 'Важно: ICMP-тест не измеряет напрямую UDP-трафик DayZ.'; $status.Text='Проверка завершена' } catch {Log ('Ошибка: '+$_.Exception.Message);$status.Text='Ошибка'} finally{$run.Enabled=$true} })
@@ -157,6 +163,47 @@ $qosOff.Add_Click({
     Log 'QoS-профиль Pazyfa для DayZ удалён.'
   } catch {
     Log ('Не удалось отключить QoS: '+$_.Exception.Message)
+    [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Ошибка QoS')
+  }
+})
+
+
+$bgApply.Add_Click({
+  try {
+    if(-not (Test-Admin)){throw 'Для управления QoS запусти GameNet от имени администратора.'}
+    if(-not (Get-Command New-NetQosPolicy -ErrorAction SilentlyContinue)){throw 'Модуль Windows NetQos недоступен.'}
+    $exe=$bgExe.Text.Trim()
+    if($exe -notmatch '^[A-Za-z0-9_.-]+\.exe$'){throw 'Укажи только имя файла, например OneDrive.exe.'}
+    $kbps=0
+    if(-not [int]::TryParse($bgRate.Text.Trim(),[ref]$kbps) -or $kbps -lt 64 -or $kbps -gt 100000){throw 'Лимит должен быть от 64 до 100000 Кбит/с.'}
+    if($exe -ieq 'DayZ_x64.exe'){throw 'DayZ нельзя ограничивать этим профилем фонового трафика.'}
+    $policy='PazyfaGameNet-BG-'+$exe
+    $existing=Get-NetQosPolicy -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {$_.Name -eq $policy}
+    if($existing){throw 'Для этого приложения уже есть профиль Pazyfa. Сначала сними старый лимит.'}
+    $bps=[uint64]$kbps*1000
+    $answer=[Windows.Forms.MessageBox]::Show(('Ограничить исходящий трафик '+$exe+' до '+$kbps+' Кбит/с? Это может замедлить синхронизацию и отправку файлов. Входящая скорость загрузки напрямую этим правилом не ограничивается.'),'Подтверждение ограничения',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+    if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+    New-NetQosPolicy -Name $policy -AppPathNameMatchCondition $exe -ThrottleRateActionBitsPerSecond $bps -PolicyStore PersistentStore -ErrorAction Stop | Out-Null
+    Log ('Создан QoS-лимит исходящего трафика '+$exe+': '+$kbps+' Кбит/с.')
+  } catch {
+    Log ('Не удалось создать лимит: '+$_.Exception.Message)
+    [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Ошибка QoS')
+  }
+})
+$bgRemove.Add_Click({
+  try {
+    if(-not (Test-Admin)){throw 'Для управления QoS запусти GameNet от имени администратора.'}
+    $exe=$bgExe.Text.Trim()
+    if($exe -notmatch '^[A-Za-z0-9_.-]+\.exe$'){throw 'Укажи имя файла, например OneDrive.exe.'}
+    $policy='PazyfaGameNet-BG-'+$exe
+    $existing=Get-NetQosPolicy -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {$_.Name -eq $policy}
+    if(-not $existing){Log 'Лимит Pazyfa для этого приложения не найден.';return}
+    $answer=[Windows.Forms.MessageBox]::Show(('Удалить только правило '+$policy+'?'),'Снятие ограничения',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+    if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
+    Remove-NetQosPolicy -Name $policy -PolicyStore PersistentStore -Confirm:$false -ErrorAction Stop
+    Log ('Лимит Pazyfa снят для '+$exe+'.')
+  } catch {
+    Log ('Не удалось снять лимит: '+$_.Exception.Message)
     [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Ошибка QoS')
   }
 })
