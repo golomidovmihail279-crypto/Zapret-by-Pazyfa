@@ -5,6 +5,7 @@ on:
     paths:
       - "src/PazyfaGameNet.Service/**"
       - "tools/PazyfaGameNet-GUI.ps1"
+      - "tools/Install-PazyfaGameNet-Service.ps1"
       - ".github/workflows/gamenet-build.yml"
   pull_request:
     paths:
@@ -44,15 +45,21 @@ jobs:
       - name: Validate PowerShell syntax
         shell: pwsh
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path ".\tools\PazyfaGameNet-GUI.ps1"),
-            [ref]$tokens,
-            [ref]$errors
-          ) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error $_.Message }
-            exit 1
+          $files = @(
+            ".\tools\PazyfaGameNet-GUI.ps1",
+            ".\tools\Install-PazyfaGameNet-Service.ps1"
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $file),
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error ($file + ': ' + $_.Message) }
+              exit 1
+            }
+            Write-Host ($file + ': syntax valid.')
           }
-          Write-Host "PowerShell syntax is valid."
