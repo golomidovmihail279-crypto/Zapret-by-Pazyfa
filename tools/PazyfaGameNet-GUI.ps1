@@ -132,10 +132,13 @@ $qosOn.Add_Click({
     $name='PazyfaGameNet-DayZ'
     $existing=Get-NetQosPolicy -PolicyStore PersistentStore -ErrorAction SilentlyContinue | Where-Object {$_.Name -eq $name}
     if($existing){Log 'QoS-профиль Pazyfa для DayZ уже включён.';return}
-    $answer=[Windows.Forms.MessageBox]::Show('Создать локальное правило Windows QoS для DayZ_x64.exe с DSCP 46 (EF)? Правило только помечает трафик. Маршрут и скорость провайдера оно не меняет.','Включение QoS',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
+    $game=Get-Process -Name 'DayZ_x64' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if(-not $game -or -not $game.Path){throw 'Сначала запусти DayZ и открой GameNet от имени администратора.'}
+    $gamePath=$game.Path
+    $answer=[Windows.Forms.MessageBox]::Show(('Создать локальное правило Windows QoS для '+$gamePath+' с DSCP 46 (EF)? Правило только помечает трафик. Маршрут и скорость провайдера оно не меняет.'),'Включение QoS',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Warning)
     if($answer -ne [Windows.Forms.DialogResult]::Yes){return}
-    New-NetQosPolicy -Name $name -AppPathNameMatchCondition 'DayZ_x64.exe' -DSCPAction 46 -PolicyStore PersistentStore -ErrorAction Stop | Out-Null
-    Log 'QoS включён: трафик DayZ_x64.exe помечается DSCP 46 (EF).'
+    New-NetQosPolicy -Name $name -AppPathNameMatchCondition $gamePath -DSCPAction 46 -PolicyStore PersistentStore -ErrorAction Stop | Out-Null
+    Log ('QoS включён для '+$gamePath+': DSCP 46 (EF).')
     Log 'Ограничение: реальный приоритет зависит от сетевого адаптера, роутера и поддержки DSCP дальше по маршруту.'
   } catch {
     Log ('Не удалось включить QoS: '+$_.Exception.Message)
